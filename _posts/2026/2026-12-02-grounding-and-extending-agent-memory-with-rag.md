@@ -1,6 +1,6 @@
 ---
 title: "Grounding and Extending Agent Memory with RAG"
-excerpt: "Explore how to ground an AI agent's reasoning and extend its memory using RAG (Retrieval-Augmented Generation) and in-warehouse vector search. Learn how compact 5D telemetry vectors, BigQuery ML.DISTANCE() cosine similarity, Zero-Trust XML sandboxing, and a three-stage Google ADK worker workflow stop hallucinations and enable governed predictive remediation."
+excerpt: "Hallucinations happen when AI agents lack verified domain context—yet stuffing massive histories into every prompt causes runaway token burn. Learn a production-proven RAG architectural pattern that grounds agent reasoning, extends memory efficiently on demand, defends against memory poisoning, and turns autonomous agents into deterministic, operationally useful systems."
 last_modified_at: 2026-12-02T13:00:00
 header:
   teaser: "../assets/2026/ozkary-grounding-and-extending-agent-memory-with-rag-sm.jpg"
@@ -96,17 +96,15 @@ An agent's built-in memory is its **active context window**—a temporary, sessi
 2. **Token Burn & Cost Explosion:** Even if you persist historical logs and reload them into the prompt on every invocation, the LLM must re-read and process every token in that context window on every turn. Dumping gigabytes of enterprise history into short-term prompt memory quickly triggers severe **token burn**, slow latency, and degraded reasoning accuracy.
 
 ```mermaid
-flowchart LR
+flowchart TD
     subgraph ShortTerm["Short-Term Memory (Active Context Window)"]
-        A["Session Prompts & Instructions"]
-        B["Current Telemetry Payload"]
-        C["Ephemeral — Cleared When Session Ends"]
+        direction TB
+        A["Session Prompts & Instructions"] ~~~ B["Current Telemetry Payload"] ~~~ C["Ephemeral — Cleared When Session Ends"]
     end
 
     subgraph LongTerm["Long-Term Memory (External Searchable Store)"]
-        D["Historical Incident Logs"]
-        E["Operational SOP Playbooks"]
-        F["Vector Embeddings in Data Warehouse"]
+        direction TB
+        D["Historical Incident Logs"] ~~~ E["Operational SOP Playbooks"] ~~~ F["Vector Embeddings in Data Warehouse"]
     end
 
     ShortTerm -- "On-Demand RAG Tool Recall\n(Lightweight & Cost-Controlled)" --> LongTerm
@@ -240,10 +238,10 @@ SELECT
   ) AS similarity_score,
   p.root_cause,
   p.remediation_sop
-FROM `ozkary-de-101.fab_dev.vw_fab_events` AS e
-INNER JOIN `ozkary-de-101.fab_dev.vw_fab_clusters` AS c 
+FROM `fab_dev.vw_fab_events` AS e
+INNER JOIN `fab_dev.vw_fab_clusters` AS c 
   ON e.window_id = c.window_id
-INNER JOIN `ozkary-de-101.fab_dev.vw_operation_publications` AS p 
+INNER JOIN `fab_dev.vw_operation_publications` AS p 
   ON c.publication_id = p.publication_id
 WHERE p.verified = TRUE
 ORDER BY similarity_score DESC
@@ -253,7 +251,7 @@ LIMIT 3;
 In production, we wrap this similarity logic inside a governed stored procedure (`sp_query_incident_episodes`) so the agent invokes a bounded gateway rather than generating arbitrary ad-hoc SQL:
 
 ```sql
-CALL `ozkary-de-101.fab_dev.sp_query_incident_episodes`(
+CALL `fab_dev.sp_query_incident_episodes`(
   [20.08, 8.0, 8.0, 31.9, 3.5], -- 5D feature vector [mean, std_dev, min, max, tail_slope]
   3,                              -- top_k nearest historical matches
   FALSE                           -- include_unverified (quarantine untrusted records)
